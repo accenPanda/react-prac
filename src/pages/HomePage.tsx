@@ -2,15 +2,40 @@ import { useMemo, useState, type ChangeEvent } from 'react'
 import './HomePage.css'
 
 type UserProfile = {
+  id?: string
   name: string
   email: string
   userType?: string
+  profilePictureUrl?: string
 }
 
 type HomePageProps = {
   user: UserProfile
   onLogout: () => void
 }
+
+type UploadMediaResponse = {
+  success?: boolean
+  message?: string
+  data?: {
+    blobName?: string
+    containerName?: string
+    accessUrl?: string
+    url?: string
+  }
+}
+
+type UpdateProfilePictureResponse = {
+  success?: boolean
+  message?: string
+  data?: {
+    accessUrl?: string
+    url?: string
+  }
+}
+
+const MEDIA_UPLOAD_PATH = '/api/media-upload'
+const PROFILE_PICTURE_UPDATE_PATH = '/api/users/profile-picture'
 
 function buildDefaultAvatar(name: string): string {
   const trimmed = name.trim()
@@ -24,22 +49,80 @@ function HomePage({ user, onLogout }: HomePageProps) {
   const [uploadedAvatar, setUploadedAvatar] = useState<string | null>(null)
 
   const defaultAvatar = useMemo(() => buildDefaultAvatar(user.name || user.email), [user.name, user.email])
-  const avatarSrc = uploadedAvatar ?? defaultAvatar
+  const avatarSrc = uploadedAvatar ?? user.profilePictureUrl ?? defaultAvatar
 
-  const handlePictureUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const handlePictureUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
 
     if (!file) {
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUploadedAvatar(reader.result)
+    try {
+      const baseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
+
+      if (!baseUrl) {
+        throw new Error('Missing VITE_API_BASE_URL')
       }
+
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await fetch(`${baseUrl}${MEDIA_UPLOAD_PATH}`, {
+        method: 'POST',
+        body: formData,
+      })
+
+      const data = (await response.json()) as UploadMediaResponse
+      console.log('Media upload response:', data)
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message ?? `Upload failed with status ${response.status}`)
+      }
+
+      const blobName = data.data?.blobName
+      const containerName = data.data?.containerName
+      const userId = user.id
+
+      if (!userId) {
+        throw new Error('Missing user id in profile data')
+      }
+
+      if (!blobName || !containerName) {
+        throw new Error('Upload response missing blobName or containerName')
+      }
+
+      const updateResponse = await fetch(`${baseUrl}${PROFILE_PICTURE_UPDATE_PATH}/${userId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          blobName,
+          containerName,
+        }),
+      })
+
+      const updateData = (await updateResponse.json()) as UpdateProfilePictureResponse
+      console.log('Profile picture update response:', updateData)
+
+      if (!updateResponse.ok || !updateData.success) {
+        throw new Error(
+          updateData.message ?? `Profile update failed with status ${updateResponse.status}`
+        )
+      }
+
+      const uploadedUrl =
+        updateData.data?.accessUrl ??
+        updateData.data?.url ??
+        data.data?.accessUrl ??
+        data.data?.url
+      if (uploadedUrl) {
+        setUploadedAvatar(uploadedUrl)
+      }
+    } catch (error) {
+      console.error('Profile picture upload failed:', error)
     }
-    reader.readAsDataURL(file)
   }
 
   return (

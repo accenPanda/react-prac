@@ -13,6 +13,8 @@ type UserProfile = {
   name: string
   email: string
   userType?: string
+  id?: string
+  profilePictureUrl?: string
 }
 
 type LoginResponse = {
@@ -22,10 +24,34 @@ type LoginResponse = {
     name?: string
     email?: string
     userType?: string
+    id?: string
+    _rid?: string
+    _self?: string
+    _etag?: string
+    _attachments?: string
+    _ts?: string
+    profilePicture?:{
+      expiresInMinutes: string
+      blobName: string
+      containerName: string
+      updateAt: string
+    }
+  }
+}
+
+type MediaAccessUrlResponse = {
+  success?: boolean
+  message?: string
+  data?: {
+    accessUrl?: string
+    url?: string
+    containerName?: string
+    blobName?: string
   }
 }
 
 const API_PATH = '/api/loginPageDetails'
+const PROFILE_PICTURE_API_PATH = '/api/media-access-url'
 
 function App() {
   const [loginPageDetails, setLoginPageDetails] = useState<LoginPageDetails | null>(null)
@@ -98,11 +124,44 @@ function App() {
 
       const resolvedName = data.data.name ?? email.split('@')[0] ?? 'User'
       const resolvedEmail = data.data.email ?? email
+      let profilePictureUrl: string | undefined
+
+      if (data.data.profilePicture) {
+        const { blobName, containerName } = data.data.profilePicture
+
+        if (blobName && containerName) {
+          const query = new URLSearchParams({
+            blobName,
+            containerName,
+          })
+
+          const profilePictureResponse = await fetch(
+            `${baseUrl}${PROFILE_PICTURE_API_PATH}?${query.toString()}`
+          )
+
+          const profilePictureData =
+            (await profilePictureResponse.json()) as MediaAccessUrlResponse
+
+          if (!profilePictureResponse.ok || !profilePictureData.success) {
+            throw new Error(
+              profilePictureData.message ??
+                `Profile picture request failed with status ${profilePictureResponse.status}`
+            )
+          }
+
+          console.log(profilePictureData);
+          
+          profilePictureUrl =
+            profilePictureData.data?.accessUrl ?? profilePictureData.data?.url
+        }
+      }
 
       setUserProfile({
         name: resolvedName,
         email: resolvedEmail,
         userType: data.data.userType,
+        id: data.data.id,
+        profilePictureUrl,
       })
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Failed to login')
